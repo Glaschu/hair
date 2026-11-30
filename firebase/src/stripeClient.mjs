@@ -55,6 +55,24 @@ export function depositsEnabled(env = {}) {
 }
 
 /**
+ * Whether deposits here are real money: 'live', 'test', or null when this
+ * deployment takes none.
+ *
+ * Read from the key's own prefix, which Stripe sets and nobody can mistype into
+ * the other. With a UAT copy of the service beside the real one, the mistake
+ * that matters is the two getting crossed — a real client paying into test mode
+ * (nothing reaches her bank) or a tester paying real money — so the service
+ * says which it is, and the booking page and the deploy both show it.
+ */
+export function stripeMode(env = {}) {
+  if (!depositsEnabled(env)) return null;
+  const key = String(env.STRIPE_SECRET_KEY);
+  if (/^(sk|rk)_live_/.test(key)) return 'live';
+  if (/^(sk|rk)_test_/.test(key)) return 'test';
+  return null;
+}
+
+/**
  * The expansions that let one fetch answer every question the classifier asks.
  *
  * Since API version 2022-11-15 a Charge no longer carries its refunds unless

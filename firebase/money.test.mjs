@@ -108,7 +108,7 @@ function fakeStripe() {
 let stripe;
 beforeEach(async () => {
   await wipe(db);
-  await db.doc('salon/me').set({ name: 'Jessie', publicKey: 'pk-base64' });
+  await db.doc('salon/me').set({ name: 'Jessie', publicKey: 'pk-base64', deposits: true });
   await db.doc('config/access').set({ uids: ['u-jessie', 'u-anon'] });
   stripe = fakeStripe();
 });
@@ -167,6 +167,7 @@ describe('a deposit, from the page to her inbox', () => {
     await link();
     assert.ok((await call('GET', '/api/version')).body.capabilities.includes('deposits'));
     assert.equal((await call('GET', '/api/l/tok1')).body.depositMinor, 4500);
+    assert.equal((await call('GET', '/api/l/tok1')).body.testPayments, true, 'a test key says so on the page');
 
     const started = await deposit();
     assert.equal(started.status, 200);
@@ -406,6 +407,85 @@ describe('her devices, on this deployment', () => {
 
     assert.equal((await as('token-jessie', 'DELETE', `/api/links/${made.body.token}`)).status, 200);
     assert.equal((await call('GET', `/api/l/${made.body.token}`)).status, 404);
+  });
+});
+
+describe('her deposit switch', () => {
+  const as = (method, path, body) =>
+    call(method, path, { body, headers: { authorization: 'Bearer token-jessie' } });
+  const switchTo = (deposits) => as('PUT', '/api/salon', { name: 'Jessie', publicKey: 'pk-base64', deposits });
+  const free = () => call('POST', '/api/l/tok1/book', { body: { slotId: 's0', sealed: ENVELOPE, agreed: true } });
+  const slots = [{ startsAt: new Date(NOW + 72 * HOUR).toISOString(), endsAt: new Date(NOW + 75 * HOUR).toISOString() }];
+
+  test('off: no deposit is asked for, the free booking goes through, and no checkout can be started', async () => {
+    await switchTo(false);
+    await link();
+    assert.ok((await call('GET', '/api/version')).body.capabilities.includes('deposits'),
+      'Stripe is still connected — her switch is a separate thing');
+    assert.equal((await call('GET', '/api/l/tok1')).body.depositMinor, null);
+    assert.equal((await deposit()).status, 410, 'the page reloads into the free booking');
+    assert.equal(stripe.sessions.size, 0);
+    assert.equal((await free()).status, 200);
+  });
+
+  test('a fresh salon starts with it off — connecting Stripe charges nobody until she says so', async () => {
+    await db.doc('salon/me').delete();
+    await as('PUT', '/api/salon', { name: 'Jessie', publicKey: 'pk-base64' });
+    assert.equal((await as('GET', '/api/salon')).body.deposits, false);
+    const made = await as('POST', '/api/links', { clientRef: 'r1', serviceName: 'Cut', priceMinor: 9000, slots });
+    assert.equal(made.body.deposit, false);
+    assert.equal((await call('GET', `/api/l/${made.body.token}`)).body.depositMinor, null);
+  });
+
+  test('turning it off reaches links already sent, at once', async () => {
+    await link();
+    assert.equal((await call('GET', '/api/l/tok1')).body.depositMinor, 4500);
+    await switchTo(false);
+    assert.equal((await call('GET', '/api/l/tok1')).body.depositMinor, null);
+    assert.equal((await free()).status, 200);
+  });
+
+  test('turning it on only reaches links made from then on — an invite that never mentioned paying stays free', async () => {
+    await switchTo(false);
+    const before = await as('POST', '/api/links', { clientRef: 'r1', serviceName: 'Cut', priceMinor: 9000, slots });
+    assert.equal(before.body.deposit, false);
+    await switchTo(true);
+    assert.equal((await call('GET', `/api/l/${before.body.token}`)).body.depositMinor, null);
+
+    const later = [{ startsAt: new Date(NOW + 96 * HOUR).toISOString(), endsAt: new Date(NOW + 99 * HOUR).toISOString() }];
+    const after = await as('POST', '/api/links', { clientRef: 'r2', serviceName: 'Cut', priceMinor: 9000, slots: later });
+    assert.equal(after.body.deposit, true, 'the app words the invite from this');
+    assert.equal((await call('GET', `/api/l/${after.body.token}`)).body.depositMinor, 4500);
+  });
+
+  test('a link only promises a deposit the deployment can actually take', async () => {
+    const keyOnly = { env: { STRIPE_SECRET_KEY: 'sk_test_fake' } };
+    const made = await call('POST', '/api/links', {
+      body: { clientRef: 'r1', serviceName: 'Cut', priceMinor: 9000, slots },
+      headers: { authorization: 'Bearer token-jessie' },
+    }, keyOnly);
+    assert.equal(made.body.deposit, false);
+  });
+
+  test('switching off never strands money already taken: a paid deposit is still refunded', async () => {
+    await link({ startsIn: 12 * HOUR });
+    const { body } = await deposit();
+    stripe.pay(sessionOf(body.bookingId).id);
+    await webhook(sessionOf(body.bookingId).id);
+    await switchTo(false);
+
+    const out = await as('POST', `/api/bookings/${body.bookingId}/cancel`, { refund: 'full' });
+    assert.equal(out.body.refundMinor, 4500);
+    await drainOutbox(db, { kind: 'refund_deposit', send: refundSender(db, stripe), now: NOW + MIN });
+    assert.equal(stripe.refunds[0].amount, 4500);
+  });
+
+  test('a re-link that does not mention it leaves it alone, and only true or false is accepted', async () => {
+    await switchTo(true);
+    await as('PUT', '/api/salon', { name: 'Jessie', publicKey: 'pk-base64', policy: 'Give 48 hours notice.' });
+    assert.equal((await as('GET', '/api/salon')).body.deposits, true);
+    assert.equal((await switchTo('yes')).status, 400);
+    assert.equal((await as('GET', '/api/salon')).body.deposits, true);
   });
 });
 

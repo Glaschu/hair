@@ -98,7 +98,7 @@ export async function route(req, deps) {
       });
     }
     if (path === '/api/links' && method === 'POST') {
-      const out = await createLink(db, req.body, { now });
+      const out = await createLink(db, req.body, { now, env });
       if (out.status === 200) out.body.url = `${originOf(req, env)}/b/${out.body.token}`;
       return out;
     }

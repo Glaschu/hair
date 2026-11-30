@@ -136,7 +136,11 @@ export async function checkService(serviceUrl: string): Promise<number> {
 /** The salon already registered here, or null if this service is fresh. */
 export async function fetchSalon(
   creds: BookingCredentials,
-): Promise<{ name: string; publicKey: string; policy?: string | null; tiers?: RefundTier[] | null } | null> {
+): Promise<{
+  name: string; publicKey: string; policy?: string | null; tiers?: RefundTier[] | null;
+  /** Her switch. Absent on a service that has never heard of it — the free one takes no deposits. */
+  deposits?: boolean;
+} | null> {
   const res = await fetch(`${creds.serviceUrl}/api/salon`, {
     headers: { authorization: await authorization(creds) },
   });
@@ -176,6 +180,8 @@ export async function registerSalon(
   policy?: string,
   /** Her refund schedule. Only the Firebase service applies one — the free one takes no deposits. */
   tiers?: RefundTier[],
+  /** Her deposit switch. Left out, the service leaves it as it is. */
+  deposits?: boolean,
 ): Promise<void> {
   const res = await fetch(`${creds.serviceUrl}/api/salon`, {
     method: 'PUT',
@@ -194,6 +200,7 @@ export async function registerSalon(
       publicKey: creds.keyPair.publicKey,
       ...(policy === undefined ? {} : { policy }),
       ...(tiers === undefined ? {} : { tiers }),
+      ...(deposits === undefined ? {} : { deposits }),
     }),
   });
 
@@ -249,7 +256,11 @@ export function createLink(
     clientRef: string; greeting?: string; serviceName: string;
     durationMins: number; priceMinor: number; tz?: string; slots: LinkSlot[];
   },
-): Promise<{ token: string; url: string; expiresAt: number }> {
+): Promise<{
+  token: string; url: string; expiresAt: number;
+  /** Whether this link's page will ask for a deposit — the service decides, the invite follows. */
+  deposit?: boolean;
+}> {
   return call(creds, '/api/links', { method: 'POST', body: JSON.stringify(link) });
 }
 
@@ -311,6 +322,16 @@ export async function savePolicy(
   const salon = await fetchSalon(creds);
   if (!salon) throw new Error('Set up your booking service first, then add your policy.');
   await registerSalon(creds, salon.name, undefined, policy, tiers);
+}
+
+/**
+ * Turns deposits on or off for links. Off takes effect at once, on every link
+ * already sent; on only reaches links made from now on.
+ */
+export async function saveDeposits(creds: BookingCredentials, on: boolean): Promise<void> {
+  const salon = await fetchSalon(creds);
+  if (!salon) throw new Error('Set up your booking service first.');
+  await registerSalon(creds, salon.name, undefined, undefined, undefined, on);
 }
 
 export interface WebCancelPreview {

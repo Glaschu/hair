@@ -27,7 +27,8 @@ it('the site says the same as the app, step for step', () => {
 it('every button it names exists under that name', () => {
   const screens = [
     'src/screens/SettingsScreen.tsx', 'src/screens/BookingSetupScreen.tsx', 'src/screens/CloudAccessScreen.tsx',
-    'src/screens/ClientDetailScreen.tsx', 'src/screens/AppointmentDetailScreen.tsx', 'booking/site/setup.html',
+    'src/screens/ClientDetailScreen.tsx', 'src/screens/AppointmentDetailScreen.tsx', 'src/screens/CancellationPolicyScreen.tsx',
+    'booking/site/setup.html',
   ].map(read).join('\n');
   const named = BOOKING_GUIDE.flatMap((s) => s.steps)
     .flatMap((step) => [...step.body.matchAll(/"([^"]+)"/g)].map((m) => m[1]));

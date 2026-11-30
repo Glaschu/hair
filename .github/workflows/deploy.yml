@@ -19,11 +19,11 @@ on:
           - functions           # the API, webhook and refund schedule
           - everything          # all of the above: rules, functions, then pages
       environment:
-        description: Which project
+        description: Which project — uat takes test cards only, production is real
         required: true
-        default: staging
+        default: uat
         type: choice
-        options: [staging, production]
+        options: [uat, production]
 
 concurrency:
   # One deploy at a time per environment. Two concurrent rules deploys is a
@@ -113,10 +113,25 @@ jobs:
         if: inputs.target != 'rules-and-indexes'
         run: |
           site="https://${{ vars.FIREBASE_PROJECT_ID }}.web.app"
-          curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/api/version"
+          version=$(curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/api/version")
+          echo "$version"
           for page in /setup /guide; do
             curl --fail --silent --show-error --retry 3 --retry-delay 5 -o /dev/null "$site$page"
           done
+
+          # Test money or real money, as the service itself reports it. The
+          # crossing that matters: UAT must never hold a live key (a tester
+          # would pay real money), and production on a test key takes nothing
+          # into her bank.
+          payments=$(node -e "console.log(JSON.parse(process.argv[1]).payments ?? 'off')" "$version")
+          echo "- deposits: \`$payments\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.environment }}" = "uat" ] && [ "$payments" = "live" ]; then
+            echo "::error::UAT is using a LIVE Stripe key. Set a test key on ${{ vars.FIREBASE_PROJECT_ID }} now."
+            exit 1
+          fi
+          if [ "${{ inputs.environment }}" = "production" ] && [ "$payments" = "test" ]; then
+            echo "::warning::Production is on a TEST Stripe key: deposits taken here are not real money."
+          fi
 
       - name: what went out
         run: |

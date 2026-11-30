@@ -29,7 +29,7 @@ beforeEach(async () => {
     const s = await db.collection(c).get();
     await Promise.all(s.docs.map((d) => d.ref.delete()));
   }
-  await db.doc('salon/me').set({ name: 'Iris', publicKey: 'pk' });
+  await db.doc('salon/me').set({ name: 'Iris', publicKey: 'pk', deposits: true });
   await db.doc('links/tok1').set({
     clientRef: 'ref-1', serviceName: 'Full head colour', durationMins: 180,
     priceMinor: 9000, tz: 'Europe/London', policyId: null,

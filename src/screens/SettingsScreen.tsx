@@ -539,7 +539,7 @@ export default function SettingsScreen() {
                       {!backend.has('booking-links')
                         ? 'Connect this device to your own booking page'
                         : backend.has('deposits')
-                          ? 'Linked · deposits go to your Stripe account'
+                          ? 'Linked · Stripe connected for deposits'
                           : 'Linked · connect Stripe to take deposits'}
                     </Text>
                   </View>
@@ -561,7 +561,7 @@ export default function SettingsScreen() {
                         <Text style={[styles.dataLabel, { color: theme.ink }]}>Cancellation policy</Text>
                         <Text style={[styles.dataSub, { color: theme.ink3 }]}>
                           {backend.has('deposits')
-                            ? 'What clients agree to, and what comes back'
+                            ? 'Deposits on or off, and what clients agree to'
                             : 'What clients agree to before booking'}
                         </Text>
                       </View>

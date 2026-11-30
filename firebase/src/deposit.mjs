@@ -33,6 +33,24 @@ export const HOLD_GRACE_SECONDS = 10 * 60;
 
 const json = (status, body) => ({ status, body });
 
+/**
+ * Whether this link asks for a deposit, by HER choice — Stripe being connected
+ * is checked separately (`depositsEnabled`), because that is the deployment's.
+ *
+ * Two halves, deliberately lopsided:
+ *   - her switch, read NOW: turning deposits off stops them at once, on every
+ *     link, including ones already sent. Off is how she stops taking money,
+ *     and it has to work immediately.
+ *   - the link's own flag, pinned when it was made: turning deposits on only
+ *     reaches links made from then on, because the invite a client already has
+ *     said nothing about paying, and a page that asks for money the message
+ *     never mentioned is one they will not trust.
+ * A link from before the switch existed has no flag and follows the switch.
+ */
+export function takesDeposit(salon, link) {
+  return salon?.deposits === true && link?.deposit !== false;
+}
+
 /** Half, rounded to the penny, and never computed from anything the browser sent. */
 export function depositMinor(priceMinor, percent = 50) {
   return Math.round((priceMinor * percent) / 100);
@@ -94,6 +112,11 @@ export async function startDeposit(db, token, slotId, {
       || (link.bookedCount ?? 0) >= (link.maxBookings ?? 1)) {
     return json(404, { error: 'expired' });
   }
+
+  // She switched deposits off after this page loaded (or this link never took
+  // one). 410, not 409: the page reloads and offers the free booking instead of
+  // telling the client their time has gone.
+  if (!takesDeposit(salonSnap.data(), link)) return json(410, { error: 'no deposit on this link' });
 
   // Held, taken, or the link already has as many checkouts in flight as it has
   // bookings to give. Whether a hold has lapsed is decided by reading its

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { overlaps } from './resolve.mjs';
-import { depositMinor } from './deposit.mjs';
-import { depositsEnabled } from './stripeClient.mjs';
+import { depositMinor, takesDeposit } from './deposit.mjs';
+import { depositsEnabled, stripeMode } from './stripeClient.mjs';
 import { freeFor, heldByOther, spaceLeft, liveHolds, daysOffOf, onDayOff } from './slots.mjs';
 import { isPlausibleEnvelope, isPlausibleRequestId } from './envelope.mjs';
 
@@ -39,7 +39,7 @@ export function capabilities(env = {}) {
 }
 
 export function version(env) {
-  return json(200, { service: 'iris-booking', api: 1, capabilities: capabilities(env) });
+  return json(200, { service: 'iris-booking', api: 1, capabilities: capabilities(env), payments: stripeMode(env) });
 }
 
 /** Live means: not revoked, not expired, and not already used up. */
@@ -87,10 +87,14 @@ export async function viewLink(db, token, now = Date.now(), env = {}) {
     policy,
     policyId: link.policyId ?? null,
     refundTiers,
-    // Whether this deployment takes a deposit is a property of the deployment,
-    // not of the software — the free Cloudflare version never does. The page
-    // reads this rather than assuming, so one page serves both.
-    depositMinor: depositsEnabled(env) ? depositMinor(link.priceMinor) : null,
+    // Two decisions: whether this deployment CAN take a deposit (Stripe is
+    // connected — the free Cloudflare version never is) and whether she has
+    // chosen to. The page reads the answer rather than assuming, so one page
+    // serves every combination.
+    depositMinor: depositsEnabled(env) && takesDeposit(salon, link) ? depositMinor(link.priceMinor) : null,
+    // A test-mode service says so on the page, so a tester knows which card to
+    // use and nobody mistakes a UAT booking for a real one.
+    testPayments: depositsEnabled(env) && takesDeposit(salon, link) && stripeMode(env) === 'test',
     // A link whose every booking is spoken for by checkouts in progress has
     // nothing to offer until one of them pays or lapses.
     slots: (spaceLeft(link, now) > 0 ? (link.slots ?? []) : [])
@@ -161,7 +165,7 @@ export async function book(db, token, body, { now = Date.now(), newId, env = {} 
     // Where the deployment takes deposits, a free booking is a way round the
     // deposit — anyone can POST here directly. So it is refused, and the page
     // is sent down the deposit path instead.
-    if (depositsEnabled(env) && depositMinor(link.priceMinor) > 0) {
+    if (depositsEnabled(env) && takesDeposit(salonSnap.data(), link) && depositMinor(link.priceMinor) > 0) {
       return json(402, { error: 'deposit required' });
     }
 
@@ -430,7 +434,7 @@ export async function previewSalonCancel(db, bookingId, now = Date.now()) {
  * she makes one, but it cannot see the other links she has out, so without this
  * two clients can both book the same Saturday.
  */
-export async function createLink(db, body, { now = Date.now(), newId } = {}) {
+export async function createLink(db, body, { now = Date.now(), newId, env = {} } = {}) {
   const { clientRef, serviceName, slots, greeting, durationMins, priceMinor, tz, maxBookings } = body ?? {};
   if (typeof clientRef !== 'string' || typeof serviceName !== 'string' || !Array.isArray(slots) || !slots.length) {
     return json(400, { error: 'clientRef, serviceName and at least one slot required' });
@@ -509,10 +513,15 @@ export async function createLink(db, body, { now = Date.now(), newId } = {}) {
       );
     }
 
+    // Pinned like the terms: a link made while deposits are off never starts
+    // asking for one, because the invite that carries it will not mention it.
+    const deposit = salon.exists && salon.data().deposits === true;
+
     const token = newId ? newId() : db.collection('links').doc().id;
     tx.set(lockRef, { at: now });
     tx.set(db.doc(`links/${token}`), {
       clientRef, serviceName,
+      deposit,
       greeting: greeting ?? null,
       durationMins: durationMins ?? 60,
       priceMinor: Math.round(priceMinor ?? 0),
@@ -526,7 +535,9 @@ export async function createLink(db, body, { now = Date.now(), newId } = {}) {
       slots: wanted.map((i, n) => ({ id: `s${n}`, s: i.s, e: i.e, taken: false })),
     });
 
-    return json(200, { token, expiresAt: now + LINK_TTL_DAYS * 86_400_000 });
+    // Whether THIS link will ask for a deposit, so the invite she sends says
+    // exactly what the page will do.
+    return json(200, { token, expiresAt: now + LINK_TTL_DAYS * 86_400_000, deposit: deposit && depositsEnabled(env) });
   });
 }
 
@@ -537,8 +548,10 @@ export async function createLink(db, body, { now = Date.now(), newId } = {}) {
 export async function getSalon(db) {
   const snap = await db.doc('salon/me').get();
   if (!snap.exists) return json(404, { error: 'not set up' });
-  const { name, publicKey, policy, tiers } = snap.data();
-  return json(200, { name, publicKey, policy: policy ?? null, tiers: validTiers(tiers) ?? null });
+  const { name, publicKey, policy, tiers, deposits } = snap.data();
+  return json(200, {
+    name, publicKey, policy: policy ?? null, tiers: validTiers(tiers) ?? null, deposits: deposits === true,
+  });
 }
 
 /** How recently she must have typed her password to re-key the salon. */
@@ -555,9 +568,12 @@ export const REKEY_WINDOW_SECONDS = 10 * 60;
  * @param signedInAt  seconds since the epoch, from the verified token's auth_time
  */
 export async function putSalon(db, body, { now = Date.now(), signedInAt = 0, confirmReset = false } = {}) {
-  const { name, publicKey, policy, tiers } = body ?? {};
+  const { name, publicKey, policy, tiers, deposits } = body ?? {};
   if (typeof name !== 'string' || !name || typeof publicKey !== 'string' || !publicKey) {
     return json(400, { error: 'name and publicKey required' });
+  }
+  if (deposits !== undefined && typeof deposits !== 'boolean') {
+    return json(400, { error: 'deposits must be true or false' });
   }
   if (policy !== undefined && policy !== null && typeof policy !== 'string') {
     return json(400, { error: 'policy must be text' });
@@ -591,6 +607,9 @@ export async function putSalon(db, body, { now = Date.now(), signedInAt = 0, con
     // terms she has edited — the terms a chargeback turns on.
     ...(policy === undefined ? {} : { policy }),
     ...(schedule === undefined ? {} : { tiers: schedule }),
+    // Her switch. Absent leaves it, like the terms: a re-link must never turn
+    // deposits on or off behind her back.
+    ...(deposits === undefined ? {} : { deposits }),
     updatedAt: now,
   }, { merge: true });
   return json(200, { ok: true });

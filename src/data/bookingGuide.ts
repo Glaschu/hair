@@ -78,7 +78,7 @@ export const BOOKING_GUIDE: GuideSection[] = [
       },
       {
         title: 'Taking deposits',
-        body: 'Deposits need a Stripe account connected to your booking service. Until that is done, bookings work without them. When it is, clients pay when they book, and cancelling asks you how much to refund.',
+        body: 'Deposits need a Stripe account connected to your booking service, and then you choose: open "Cancellation policy" and switch on "Take deposits". Clients booking from links you send after that pay half when they book, and cancelling asks you how much to refund. Switching it off stops deposits straight away, even on links already sent.',
       },
       {
         title: 'What stays private',

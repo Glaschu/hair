@@ -413,7 +413,7 @@ export function SettingsIPad() {
                     icon={<Icons.calendar size={16} color={theme.accent} />} bg={theme.accent + '18'}
                     label={app.backend.has('booking-links') ? 'Booking service' : 'Set up booking service'}
                     sub={!app.backend.has('booking-links') ? 'Connect this iPad to your own booking page'
-                      : app.backend.has('deposits') ? 'Linked · deposits go to your Stripe account'
+                      : app.backend.has('deposits') ? 'Linked · Stripe connected for deposits'
                       : 'Linked · connect Stripe to take deposits'}
                     onPress={() => nav.navigate('BookingSetup')}
                   />
@@ -424,7 +424,7 @@ export function SettingsIPad() {
                         icon={<Icons.calendar size={16} color={theme.accent} />} bg={theme.accent + '18'}
                         label="Cancellation policy"
                         sub={app.backend.has('deposits')
-                          ? 'What clients agree to, and what comes back'
+                          ? 'Deposits on or off, and what clients agree to'
                           : 'What clients agree to before booking'}
                         onPress={() => nav.navigate('CancellationPolicy')}
                       />

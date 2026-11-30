@@ -163,6 +163,10 @@ function renderTimes() {
           <div class="policy-text">To hold the appointment there's a deposit of
             <strong>${money(link.depositMinor / 100)}</strong>, taken now. The rest is paid in the
             salon. What you get back if you cancel is set out above.</div>
+          ${link.testPayments ? `
+          <div class="policy-text" style="margin-top:10px"><strong>This is a test booking page.</strong>
+            No real money is taken: pay with the test card 4242 4242 4242 4242, any future date
+            and any three-digit code.</div>` : ''}
         </div>` : ''}
 
         <button class="primary" type="submit" disabled id="submit">Pick a time first</button>
@@ -280,6 +284,9 @@ async function startCheckout(submit, sealed, data) {
       renderError('Someone just took that time. Pick another and try again.');
       return load();
     }
+    // Deposits were switched off after this page loaded. Reload, and the page
+    // offers the booking without one instead of failing.
+    if (res.status === 410) return load();
     if (!res.ok) throw new Error('failed');
 
     const started = await res.json();

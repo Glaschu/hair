@@ -4,15 +4,60 @@
 
 # Loop log
 
+## 17 Nov — deposit switch, UAT, and the road to real deposits
+
+**Deposit switch.** "Take deposits" at the top of Cancellation policy, shown
+once Stripe is connected. Kept on the service (`salon/me.deposits`), so every
+device agrees. Rules:
+
+- **Off by default.** Live Stripe keys charge nobody until she switches it on.
+- **Off is immediate**, on every link, including ones already sent.
+- **On only reaches new links.** Each link pins `deposit` when it is made,
+  because the invite already sent said nothing about paying. The invite text
+  now follows what the service says the new link will do.
+- **Money already taken is unaffected.** Refunds and webhooks still run.
+- A page whose deposit was switched off mid-booking gets 410 and reloads into
+  the free booking.
+
+The service also reports `payments: "test" | "live"` from the key's prefix. A
+test-mode booking page tells the client to use the 4242 card. The deploy
+workflow fails a UAT deploy on a live key and warns on production with a
+test key.
+
+**UAT.** Firebase project `jessie-salon-uat`, database in `europe-west2` like
+live, rules and indexes deployed (strangers refused: 403), web app registered.
+GitHub environment `uat` (default in the deploy workflow), aliases in
+`.firebaserc`. Not yet deployable: needs billing and sign-in switched on (below).
+
+Suites: app 281, Firebase 143 + 192, Cloudflare 65, tsc clean, preflight 17/0.
+Not tried on a device.
+
+### Turning on real deposits
+
+1. **UAT first.** Link billing, enable email sign-in, set the test secrets on
+   `jessie-salon-uat`, add a test-mode webhook for
+   `https://jessie-salon-uat.web.app/api/stripe/webhook`, deploy `uat`, and
+   drill a deposit there.
+2. **Stripe live mode.** Activate the account (business details, bank account
+   for payouts). Create a live restricted key: Checkout Sessions write,
+   PaymentIntents read, Charges read, Refunds write.
+3. **Live webhook** to `https://jessie-salon.web.app/api/stripe/webhook`, same
+   seven events as test (see "After pass 17").
+4. **Secrets on production**, pasted at the prompt, never in a file:
+
+       cd firebase
+       npx firebase functions:secrets:set STRIPE_SECRET_KEY --project jessie-salon
+       npx firebase functions:secrets:set STRIPE_WEBHOOK_SECRET --project jessie-salon
+
+5. **Deploy `production`** (functions) from the Actions tab. The summary must
+   say `deposits: live`.
+6. **Jessie switches on "Take deposits"** when she is ready. Until then nothing
+   is charged.
+7. Delete the old test-mode webhook that points at `jessie-salon.web.app`.
+
 ## 12 Nov — third review: undo, sign-in errors, phone matching
 
-**Not yet deployed.** The live service runs the previous round's code. To ship
-this round (the new outbox index takes a few minutes to build afterwards):
-
-    cd firebase && npx firebase deploy --only functions,firestore:indexes --project jessie-salon
-
-Until the index is built the outbox tidy fails and logs an error; refunds are
-not affected.
+**Deployed 15 Nov**, with the guide and the GitHub pipelines since.
 
 - **Cloudflare:** re-registering without a policy no longer wipes her terms
   (Firebase already worked this way).

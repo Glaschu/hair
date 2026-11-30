@@ -59,6 +59,16 @@ describe('what a deployment says it can do', () => {
       .body.capabilities.includes('deposits'));
   });
 
+  test('says whether deposits here are real money, from the key Stripe issued', () => {
+    const hook = { STRIPE_WEBHOOK_SECRET: 'whsec_x' };
+    assert.equal(version({}).body.payments, null);
+    assert.equal(version({ STRIPE_SECRET_KEY: 'sk_live_abc' }).body.payments, null, 'no webhook, no deposits, no mode');
+    assert.equal(version({ ...hook, STRIPE_SECRET_KEY: 'sk_test_abc' }).body.payments, 'test');
+    assert.equal(version({ ...hook, STRIPE_SECRET_KEY: 'rk_test_abc' }).body.payments, 'test');
+    assert.equal(version({ ...hook, STRIPE_SECRET_KEY: 'sk_live_abc' }).body.payments, 'live');
+    assert.equal(version({ ...hook, STRIPE_SECRET_KEY: 'rk_live_abc' }).body.payments, 'live');
+  });
+
   test('always reports live-sync, which is the reason to pick this deployment', () => {
     // The Cloudflare one cannot offer it at all; that difference is the whole
     // point of having two.

@@ -125,10 +125,11 @@ export default function SendBookingLinkScreen() {
           service,
           slotCount: slots.length,
           url: link.url,
-          // Only when this service actually takes one. Promising a deposit the
-          // page never asks for is a message the client cannot square with
-          // what they see.
-          depositPercent: backend.has('deposits') ? 50 : undefined,
+          // Only when THIS link's page will ask for one — the service says so,
+          // from Stripe being connected and her deposit switch. Promising a
+          // deposit the page never asks for is a message the client cannot
+          // square with what they see.
+          depositPercent: link.deposit ? 50 : undefined,
         }),
       });
       nav.goBack();

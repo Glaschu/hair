@@ -1,5 +1,7 @@
 {
   "projects": {
-    "default": "jessie-salon"
+    "default": "jessie-salon",
+    "uat": "jessie-salon-uat",
+    "production": "jessie-salon"
   }
 }
